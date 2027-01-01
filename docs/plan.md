@@ -2590,6 +2590,10 @@ locked there (Object Lock, governance, at least 90 days), and never a blob mail 
 - **A dehydrate B2 slows goes on sooner** (`buckets.dehydrate` 0.1.7, runtime 0.23.7): at most
   2 s between blobs, let go within a hundred answers. The first full check, refused about once in
   six blobs, sat at the old 10 s and went at 1.5 blobs a second over 16 shards.
+- **A dehydrate of many named blobs runs** (`buckets.dehydrate` 0.1.8, runtime 0.23.8): the index
+  is asked in batches (more than about a thousand failed the run), named blobs are spread evenly
+  over the shards, and each shard keeps its own mail references. Shards that start together wrote
+  one shared object, and R2 refused one of them in the full check, which failed it.
 - Left: a page that shows files in a browser; nothing does yet, originals included.
 
 ## IO: a space's own iOS app

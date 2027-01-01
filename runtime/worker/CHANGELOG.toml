@@ -1,6 +1,10 @@
 # Newest first. The top entry equals the crate's version.
 
 [[entry]]
+version = "0.23.8"
+summary = "Runtime 0.23.8: a dehydrate of many named blobs runs (`buckets.dehydrate` 0.1.8). The index is asked for them in batches: more than about a thousand failed the run at its first page. They are spread evenly over the shards. Each shard keeps the mail references it gathers in an object of its own: shards start together, and R2 could refuse one of them the write of the shared object, which failed the shard."
+
+[[entry]]
 version = "0.23.7"
 summary = "Runtime 0.23.7: a dehydrate B2 slows goes on sooner (`buckets.dehydrate` 0.1.7): at most 2 s between blobs, eased after 10 answers, where it stayed at 10 s. Each refusal is waited out as before."
 

@@ -745,7 +745,9 @@ impl<'a, S: Store, W: Web, C: Clock, I: Index, O: Objects> Dehydrator<'a, S, W, 
         if let Some(s) = &summary {
             put_json(self.state, &summary_key(&k.run), s).await?;
             // The mail references gathered for the run are not kept past it.
-            self.state.delete(&mail_key(&k.run)).await?;
+            for id in &k.machines {
+                self.state.delete(&mail_key(id)).await?;
+            }
         }
         let status = match &summary {
             Some(s) => ending_word(s.ending).to_owned(),
@@ -984,11 +986,9 @@ impl<'a, S: Store, W: Web, C: Clock, I: Index, O: Objects> Dehydrator<'a, S, W, 
         let done = || Ok(Got::Outcome(Outcome::Reply(Done::Done)));
         match ask {
             Ask::MailRefs { from, below } => {
-                let parent = job
-                    .shard
-                    .as_ref()
-                    .map_or(job.run.as_str(), |s| s.parent.as_str());
-                let Some(all) = self.mail_refs(parent, began).await? else {
+                // Each shard keeps its own: shards start together, and R2 refuses several
+                // writes of one object at once (10058).
+                let Some(all) = self.mail_refs(&job.run, began).await? else {
                     return Ok(Got::Pending);
                 };
                 let sha256s = all
@@ -1346,8 +1346,8 @@ impl<'a, S: Store, W: Web, C: Clock, I: Index, O: Objects> Dehydrator<'a, S, W, 
 
     /// The SHA-256s mail names, once every object is read; none while more is to read (kept
     /// at [`mail_key`] for the next slice).
-    async fn mail_refs(&self, parent: &str, began: i64) -> Result<Option<BTreeSet<String>>, Fail> {
-        let key = mail_key(parent);
+    async fn mail_refs(&self, machine: &str, began: i64) -> Result<Option<BTreeSet<String>>, Fail> {
+        let key = mail_key(machine);
         let mut scan = get_json::<S, MailScan>(self.state, &key)
             .await?
             .map(|(s, _)| s)

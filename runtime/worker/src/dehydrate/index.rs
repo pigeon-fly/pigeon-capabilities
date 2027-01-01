@@ -35,7 +35,7 @@ pub trait DehydrateDb {
     /// Makes the dehydrate's tables and the SHA-256 index, if not made.
     fn dehydrate_tables(&self) -> Result<(), String>;
     /// The distinct SHA-256 of the sightings `>= from`, `> after`, `< below`, in order, at most
-    /// `limit`; only those in `only` when given.
+    /// `limit`; only those in `only` (at most [`ONLY_BATCH`]) when given.
     fn blob_shas(
         &self,
         from: &str,
@@ -70,18 +70,53 @@ pub struct PageAsk {
     pub only: Option<Vec<String>>,
 }
 
+/// Most SHA-256s one query names: a statement in an object's SQLite binds at most about a
+/// thousand values.
+pub const ONLY_BATCH: usize = crate::import::LOOKUP_BATCH;
+
+/// The first `limit` SHA-256s the index holds of the sorted `only` after the page's start, a
+/// batch at a time.
+fn named<D: DehydrateDb>(
+    db: &D,
+    ask: &PageAsk,
+    only: &[String],
+    limit: u32,
+) -> Result<Vec<String>, String> {
+    let mut shas = Vec::new();
+    let from = only.partition_point(|s| {
+        s.as_str() < ask.from.as_str() || ask.after.as_ref().is_some_and(|a| s <= a)
+    });
+    for batch in only[from..].chunks(ONLY_BATCH) {
+        let left = limit - shas.len() as u32;
+        if left == 0 {
+            break;
+        }
+        shas.extend(db.blob_shas(
+            &ask.from,
+            ask.after.as_deref(),
+            ask.below.as_deref(),
+            left,
+            Some(batch),
+        )?);
+    }
+    Ok(shas)
+}
+
 /// A page of the index: each blob with its sightings, tombstones and mark (`stored` is the
 /// host's to fill, from the space's bucket), and whether more follow.
 pub fn page<D: DehydrateDb>(db: &D, ask: &PageAsk) -> Result<(Vec<Indexed>, bool), String> {
     db.dehydrate_tables()?;
     let limit = ask.limit.clamp(1, 1000);
-    let mut shas = db.blob_shas(
-        &ask.from,
-        ask.after.as_deref(),
-        ask.below.as_deref(),
-        limit + 1,
-        ask.only.as_deref(),
-    )?;
+    let mut shas = match &ask.only {
+        Some(only) => named(db, ask, only, limit + 1)?,
+        None => db.blob_shas(
+            &ask.from,
+            ask.after.as_deref(),
+            ask.below.as_deref(),
+            limit + 1,
+            None,
+        )?,
+    };
     let more = shas.len() > limit as usize;
     shas.truncate(limit as usize);
     let mut sightings: BTreeMap<String, (u64, Vec<Sighting>)> = BTreeMap::new();
@@ -204,6 +239,9 @@ pub mod memory {
             limit: u32,
             only: Option<&[String]>,
         ) -> Result<Vec<String>, String> {
+            if only.is_some_and(|o| o.len() > ONLY_BATCH) {
+                return Err("too many parameter bindings".into());
+            }
             let mut s: Vec<String> = self
                 .rows
                 .borrow()
@@ -273,5 +311,45 @@ pub mod memory {
                 .insert((sha256.to_owned(), approval.to_owned()), t.to_owned());
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::memory::MemIndex;
+    use super::*;
+
+    #[test]
+    fn a_long_list_of_named_blobs_is_paged_in_batches() {
+        let db = MemIndex::default();
+        let sha = |i: usize| format!("4{i:063x}");
+        for i in 0..2_500 {
+            db.rows.borrow_mut().push(Row {
+                sha256: sha(i),
+                account: "a".into(),
+                bucket: "b".into(),
+                key: format!("k{i}"),
+                size: 1,
+            });
+        }
+        // Every second blob, and some the index does not hold.
+        let only: Vec<String> = (0..3_000).step_by(2).map(sha).collect();
+        let mut ask = PageAsk {
+            from: "00000000".into(),
+            limit: 200,
+            only: Some(only.clone()),
+            ..PageAsk::default()
+        };
+        let mut seen = Vec::new();
+        loop {
+            let (blobs, more) = page(&db, &ask).expect("a page");
+            assert!(blobs.len() <= 200);
+            seen.extend(blobs.into_iter().map(|b| b.blob.sha256));
+            if !more {
+                break;
+            }
+            ask.after = seen.last().cloned();
+        }
+        assert_eq!(seen, only[..1_250]);
     }
 }

@@ -195,11 +195,12 @@ impl JobSpec {
         self.shards.unwrap_or(1)
     }
 
-    /// This run's part of the SHA-256 space ([`range`]).
+    /// This run's part of the SHA-256 space ([`range`]). All of it for a job that names its
+    /// blobs: a shard of one holds its own part of `only` ([`Self::shards`]).
     pub fn range(&self) -> (String, Option<String>) {
         match &self.shard {
-            Some(s) => range(s.index, s.count),
-            None => range(0, 1),
+            Some(s) if self.only.is_none() => range(s.index, s.count),
+            _ => range(0, 1),
         }
     }
 
@@ -228,7 +229,8 @@ impl JobSpec {
     }
 
     /// The jobs of `count` shards of this one: each with its run id, its part of the reads and
-    /// bytes, the full time, and the resume `resumes` names for it. This job for 1.
+    /// bytes, the full time, and the resume `resumes` names for it. `only`, if set, is cut into
+    /// even parts: named blobs may all start with the same digits. This job for 1.
     pub fn shards(&self, count: u32) -> Result<Vec<JobSpec>, Problems> {
         let bad = |at: &str, m: &str| Problems::one(Problem::error(codes::JOB, m).at_path(at));
         if !(1..=MAX_SHARDS).contains(&count)
@@ -253,6 +255,9 @@ impl JobSpec {
         {
             return Err(bad("resumes", "one resume for each shard"));
         }
+        if self.only.as_ref().is_some_and(|o| o.len() < count as usize) {
+            return Err(bad("shards", "no more shards than the blobs `only` names"));
+        }
         Ok((0..count)
             .map(|index| JobSpec {
                 run: shard_run(&self.run, index),
@@ -268,6 +273,10 @@ impl JobSpec {
                     .as_ref()
                     .and_then(|r| r.get(index as usize).cloned())
                     .or_else(|| self.resume.clone()),
+                only: self.only.as_ref().map(|o| {
+                    let at = |i: u32| o.len() * i as usize / count as usize;
+                    o[at(index)..at(index + 1)].to_vec()
+                }),
                 max_reads: self.max_reads.map(|b| split(b, count, index)),
                 max_bytes: self.max_bytes.map(|b| split(b, count, index)),
                 ..self.clone()
@@ -306,6 +315,14 @@ impl JobSpec {
             bad(
                 "shards",
                 format!("1 to {MAX_SHARDS} shards of a run id of at most {MAX_PARENT_RUN}"),
+            );
+        }
+        if let (Some(n), Some(o)) = (self.shards, &self.only)
+            && o.len() < n as usize
+        {
+            bad(
+                "shards",
+                "no more shards than the blobs `only` names".into(),
             );
         }
         if let Some(s) = &self.shard
@@ -434,6 +451,26 @@ pub(crate) mod tests {
         assert_eq!(s[0].only_here(), Some(vec!["1".repeat(64)]));
         assert_eq!(s[1].only_here(), Some(vec!["c".repeat(64)]));
         assert!(!s[0].takes(&"2".repeat(64)));
+    }
+
+    #[test]
+    fn named_blobs_of_one_first_digit_are_spread_over_the_shards() {
+        let mut j = job();
+        let all: Vec<String> = (0..10).map(|i| format!("4{i:063x}")).collect();
+        j.only = Some(all.clone());
+        let s = j.shards(3).expect("shards");
+        let parts: Vec<Vec<String>> = s.iter().map(|s| s.only_here().expect("only")).collect();
+        assert_eq!(parts.iter().map(Vec::len).collect::<Vec<_>>(), [3, 3, 4]);
+        assert_eq!(parts.concat(), all);
+        for sha in &all {
+            assert_eq!(s.iter().filter(|s| s.takes(sha)).count(), 1, "{sha}");
+        }
+        assert!(s.iter().all(|s| s.check().is_empty()));
+        // No shard is left without a blob.
+        j.only = Some(all[..2].to_vec());
+        assert!(j.shards(3).is_err());
+        j.shards = Some(3);
+        assert_eq!(j.check().codes(), ["buckets.dehydrate.job"]);
     }
 
     #[test]

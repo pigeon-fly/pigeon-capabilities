@@ -926,9 +926,10 @@ fn machines_apart_are_ordered_again_when_an_alarm_is_lost() {
     let s = w.summary(&job.run);
     assert_eq!(s.shards.len(), 2);
     assert_eq!(s.counts.verified, 1, "{:?}", s.counts);
-    // The mail references were gathered once for the run, by its first machine.
-    // (One listing per prefix.)
-    assert_eq!(w.mail.asked("list"), super::host::MAIL_PREFIXES.len());
+    // Each machine gathered the mail references for itself (one listing per prefix), and none
+    // are kept past the run.
+    assert_eq!(w.mail.asked("list"), 2 * super::host::MAIL_PREFIXES.len());
+    assert!(w.state.keys(MAIL).is_empty());
 }
 
 #[test]
@@ -1068,4 +1069,25 @@ fn a_lighter_copy_gone_or_changed_keeps_the_original() {
                 .is_none()
         );
     }
+}
+
+#[test]
+fn shards_of_named_blobs_keep_their_own_mail_references() {
+    let w = World::new(90);
+    let mut job = w.queue("inventory", false, Some(2));
+    let mut only = vec![sha256_hex(&w.blobs.a), sha256_hex(&w.blobs.s)];
+    only.sort();
+    job.only = Some(only);
+    let mut k = w.kept(&job.run);
+    k.job = job.clone();
+    block(put_json(&w.state, &dehydrate_key(&job.run), &k)).unwrap();
+    w.run();
+    let (k, s) = (w.kept(&job.run), w.summary(&job.run));
+    assert_eq!(k.status, "done", "{:?}", k.error);
+    assert_eq!(s.counts.blobs, 2);
+    assert_eq!(s.kept.get("mail"), Some(&1), "{:?}", s.kept);
+    // The mail references were gathered by each shard, and none are kept past the run.
+    assert!(s.shards.iter().all(|e| e.ending == Ending::Done));
+    assert_eq!(w.mail.asked("list"), 2 * super::host::MAIL_PREFIXES.len());
+    assert!(w.state.keys(MAIL).is_empty());
 }

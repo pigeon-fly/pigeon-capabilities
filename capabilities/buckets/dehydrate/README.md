@@ -22,9 +22,9 @@ sightings, `quarantine/`, `derived/` and every blob mail references stay.
   (default: `hashed`, 90 days' lock, 7 days' grace), `dry_run`, `max_minutes` (1 to 10080),
   `max_reads` and `max_bytes` (optional, not 0), `shards` (1 to 32), `resume` (`run`, `after`:
   the last SHA-256 decided) or `resumes` (one per shard), `only` (SHA-256s, sorted, at most
-  10,000). A shard's job (`JobSpec::shards`) carries `shard` and its split of the reads and
-  bytes; it takes the blobs whose SHA-256 is in its part of the space (`range`: contiguous by
-  the first eight hex digits).
+  10,000, no fewer than the shards). A shard's job (`JobSpec::shards`) carries `shard`, its even
+  part of `only` and its split of the reads and bytes; without `only` it takes the blobs whose
+  SHA-256 is in its part of the space (`range`: contiguous by the first eight hex digits).
 - **Approval**: `start` files the job (effects create, spend) and, for every mode but
   `inventory`, `content.dehydrate`'s write of the mode's name with a `RunChange` (`run`,
   `mode`, `sources`, `policy`, `only`): `verify` spend, `lock` update, `tombstone` delete,
@@ -99,7 +99,7 @@ the snapshot; before each page), `progress`, `sleep`.
 
 | Effect (`{"effect": …}`) | What the host does | It answers |
 | --- | --- | --- |
-| `mail_refs` `{from, below?}` | The SHA-256 of every blob a mail record references (`email.receive`'s `index/records/…`, `index/lines/…`, `index/deliveries/…` and their `derived/…`), within `from` (inclusive) and `below` (exclusive) as strings. Built once per run (a host may cache it across a run's shards). Must be complete: if it cannot be, fail. | `{"answer": "mail_refs", "sha256s": [..]}` |
+| `mail_refs` `{from, below?}` | The SHA-256 of every blob a mail record references (`email.receive`'s `index/records/…`, `index/lines/…`, `index/deliveries/…` and their `derived/…`), within `from` (inclusive) and `below` (exclusive) as strings. Built once per run (a host that caches it keeps one per shard, or writes a shared one once: shards start together). Must be complete: if it cannot be, fail. | `{"answer": "mail_refs", "sha256s": [..]}` |
 | `page` `{from, after?, below?, limit, only?}` | The content index's blobs with `sha256 >= from`, `> after`, `< below`, in SHA-256 order, at most `limit`, only those in `only` when given. Each with all its sightings (`{account, bucket, key, member?}`; a member's `member: {zip_sha256, zip_size, path, in_manifest}`, `in_manifest` by `content.dehydrate::member_proven` over the stored manifest lines), `quarantined`, every tombstone of the blob, its dehydrate row (`mark`, the last `mark` written) and `stored` (whether the data bucket holds `blobs/sha256/…` of it now) and `renditions` (the keys of the records of its lighter copies, as the index names them: where to look, never proof). | `{"answer": "page", "blobs": [{"blob": {sha256, size, sightings, quarantined?, tombstones?}, "mark"?, "stored"?}], "more": bool}` |
 | `rendition` `{sha256, records}` | Reads each record (`renditions/links/…`) from the space's bucket and answers the first whose rendition the bucket holds now, by `content.renditions::replaced`: the size, and the SHA-256 the bucket checked the bytes by, or, where it holds none (an object put in parts), the bytes read back and hashed. None, and why, otherwise. | `{"answer": "rendition", "rendition": {"sha256", "size"}}` or `{"answer": "rendition", "why"?}` |
 | `head` `{location: {account, bucket, key}}` | `buckets.s3::head_object` of the key in that B2 bucket with the account's key. `404` is none. | `{"answer": "head", "object": {"size", "sha256"? (x-amz-meta-sha256), "retain_until_ms"? (x-amz-object-lock-retain-until-date), "mode"? (x-amz-object-lock-mode, lowercased)}}` or `{"answer": "head", "object": null}` |
