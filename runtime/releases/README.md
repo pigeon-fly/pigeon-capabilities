@@ -433,6 +433,10 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
   its first page. Named blobs are spread evenly over the shards, and shards that start together no
   longer write one shared object. Nothing to set. Go to it when no run is in hand; a sharded run
   with a list stopped before it is started again, not resumed.
+- 0.23.9 plans from 0.19.0 through 0.23.8 and itself (no planning change). A dehydrate locks B2
+  copies never locked before (`buckets.s3` 0.1.6): 0.23.8 and earlier take B2's answer for one as an
+  error and lock nothing. A run whose every request fails ends after five (`buckets.dehydrate`
+  0.1.9). Nothing to set.
 
 | Version | Bundle digest (modules only) |
 |---|---|
@@ -538,3 +542,4 @@ the same inputs with both `pigeon`s against one snapshot. Releases before 0.4.0 
 | 0.23.6 | `sha256:acae2004b67238ef7eb90e3c6ea978dcd9dbad7dc29baf2e3f67f3dccee9f1a0` |
 | 0.23.7 | `sha256:99c7457b0396753641a36ddb8a94482117140fc285cc237d4806bd593c929507` |
 | 0.23.8 | `sha256:73531a1b6911a36bed1f933fd8ccc4b4e52bd652d15b759c53bc7d5c684d94b1` |
+| 0.23.9 | `sha256:8c9ff902c59632590150d7e5a22a01350a982aaee534aa63b0bce9739eb0546e` |
